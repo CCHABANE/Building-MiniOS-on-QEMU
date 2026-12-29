@@ -21,3 +21,52 @@ here is a diagram :
 
 <img width="635" height="470" alt="Simulation_Diagram" src="https://github.com/user-attachments/assets/2968cc67-a628-4c9f-93f8-82dd35e24b11" />
 
+
+1. Bus Interface Unit (BIU) : The BIU manages all external communication with system RAM and I/O devices.
+2. Contained Components: Segment registers (CS, DS, SS, ES), the Instruction Pointer (IP), the internal 6-byte Instruction Queue, and the address calculation adder.
+3. Core Responsibilities:Fetching upcoming instructions from RAM into the instruction queue.
+4. Reading and writing data and operands (as well as accessing instruction bytes) on the RAM bus.   Managing the external system bus (address, data, and control signals) and I/O port transfers.
+5. Computing 20-bit physical memory addresses from 16-bit Segment:Offset pairs.2. Execution Unit (EU)The EU is responsible for decoding and executing instructions already fetched by the BIU.
+6. Contained Components: Arithmetic Logic Unit (ALU), Instruction Decoder, Control Circuitry, General-Purpose & Index/Pointer Registers (AX, BX, CX, DX, SP, BP, SI, DI), and the FLAGS register.
+7. Note on External Memory: The EU has no direct connection to the external address or data buses; it relies entirely on the BIU whenever memory operands or new instructions are required.How the BIU and EU Collaborate: Instruction PrefetchingInstead of strictly alternating between fetching one instruction and executing it, the 8086 implements a 2-stage pipeline through Instruction Prefetching:
+8. Fetch (BIU): While the EU is busy executing an instruction, the BIU reads upcoming machine-code bytes from RAM.Buffer
+9. (Instruction Queue): Those fetched bytes are stored temporarily in a 6-byte FIFO (First-In, First-Out)
+10. Instruction Queue.Decode & Execute (EU): The EU pulls bytes sequentially from the queue, decodes them, and executes them through the control circuitry and ALU.Architectural Clarification — Logical vs. Physical Partitioning:
+Separating the BIU from the EU is a logical (functional) division, not two separate standalone processors—physically, both reside on the same unified monolithic silicon chip and share internal die pathways. While the 6-byte queue improves throughput by overlapping fetch and execute cycles, overall performance remains fundamentally constrained by the physical bus bandwidth and memory access latency—commonly known as the Memory Bottleneck (Von Neumann bottleneck).
+Pipeline Flush (Added): Whenever a control-transfer instruction executes (such as JMP, CALL, RET, or an interrupt), the prefetched bytes already waiting in the 6-byte queue become invalid and are flushed, forcing the BIU to reload the queue from the new target address.Minimal Execution Trace ExampleConsider the following assembly sequence:
+
+MOV AX, 5    ; Load immediate value 5 into AX      -> AX = 0005h
+ADD AX, 3    ; Add 3 to AX                         -> AX = 0008h
+SUB AX, 1    ; Subtract 1 from AX                  -> AX = 0007h
+
+The BIU prefetches these three instructions from CS:IP into the 6-byte queue, after which the EU sequentially decodes each opcode, directs the ALU to perform the arithmetic operations, writes each updated result back into AX, and updates the status bits in FLAGS (ADD and SUB affect flags; MOV does not).
+CPU Register Architecture
+Registers are small, ultra-fast on-chip storage locations inside the processor used to hold active data, memory addresses, intermediate results, and execution control states.
+
+<img width="602" height="249" alt="CPU_Registers" src="https://github.com/user-attachments/assets/d3a5fd79-9aa8-4820-a2da-ebfbbae260a3" />
+
+Accumulator (AX) 16bits : Primary register for arithmetic/logic operations, multiplication/division, and I/O port data transfers (IN/OUT).
+its divided into two regiters : AH, AL.
+
+Base Register(BX) 16bits : Used for memory addressing (indirect/base addressing) and general data access (defaults to DS)
+its divided into two regiters : BH, BL.
+
+Counter Register(CX): Controls loop iteration counts (LOOP, REP), counting/enumeration, and variable bit-shifts/rotates (CL holds the shift count).
+its divided into two regiters : CH, CL
+
+	
+Data Register(DX): Extended 32-bit storage paired with AX (DX:AX) for 16-bit MUL/DIV, plus indirect I/O port addressing (DX holds 16-bit port numbers).
+its divided into two regiters :DH, DL
+
+**Architectural Design Rationale (Why Is It Built This Way?)**
+Why split AX (and BX, CX, DX) into 8-bit halves?
+It provides greater flexibility for manipulating 8-bit data directly—such as ASCII characters, byte-oriented protocols, and BIOS interrupt sub-function numbers (AH)—without wasting registers or requiring constant bit-shifting/masking. It also preserved backward software compatibility with Intel's earlier 8-bit 8080/8085 processors.
+
+Why not perform calculations directly inside RAM?
+RAM is orders of magnitude slower than internal CPU registers. Performing ALU operations directly in RAM would incur severe bus transfer overhead and wait states on every single instruction cycle.
+
+Why not replace RAM entirely with register technology?
+Building megabytes or gigabytes of storage out of register-grade flip-flops/SRAM would cause prohibitive power consumption, drastically increased chip design complexity, and excessive logic gate and interconnect/wiring complexity (plus far higher manufacturing cost and heat output compared to capacitor-based DRAM).
+
+Why use four 16-bit registers (AX, BX, CX, DX) instead of one large 64-bit register?
+Separating storage into discrete registers enables task specialization (holding an operand, an address pointer, a loop counter, and an I/O/extended result simultaneously) and reduces resource contention/overhead. It also keeps opcode encoding compact and aligns cleanly with the 8086's 16-bit ALU and data bus.
