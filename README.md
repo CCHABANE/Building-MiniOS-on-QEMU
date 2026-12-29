@@ -101,7 +101,6 @@ SP	Stack Pointer:
 Holds the offset of the top of the stack (SS:SP). Automatically modified by PUSH, POP, CALL, RET (as well as INT, IRET, PUSHF, POPF).
 Note: The x86 stack grows downward toward lower memory addresses (PUSH subtracts 2; POP adds 2).   
 default segment is : SS
-
 BP	Base Pointer:
 Used to access data, function parameters, and local variables stored inside the stack frame without disturbing SP
 default segment is : SS
@@ -129,6 +128,106 @@ Given CS 1000h  abd IP 0020h
 = 1000h and IP = 0020h: PA = (1000h)*16 + 0020h = 10020h
 
 (Note on Prefetching): Because of the 6-byte queue, IP strictly points to the next instruction byte the BIU will fetch, not necessarily the exact byte currently executing inside the EU.
+
+The 16-Bit FLAGS Register
+The FLAGS register is a 16-bit status and control register where individual bits reflect the outcome of the most recent ALU/comparison instruction or control core CPU behavior.
+
+<img width="688" height="185" alt="Flags16bitsRegister" src="https://github.com/user-attachments/assets/5a0392b4-a2f0-43ea-a67e-93b4245e4da5" />
+
+**CHAPTER2 : Legacy x86 PC Boot Process & BIOS Internals**
+This section documents the complete Legacy BIOS + MBR boot sequence on x86 hardware, from the moment the power button is pressed until control is handed off to our custom Stage 1 bootloader.
+
+
+Power-On: Pressing the power button initializes power rails and signals the processor to start from a known reset state.
+
+BIOS & POST (Power-On Self-Test): The BIOS firmware tests itself and verifies essential system hardware (CPU, RAM, chipset, display, storage, and input devices).
+
+Boot Device Selection & Code Loading: Based on the configured boot priority order, BIOS locates a bootable storage medium, determines the boot device, and loads the boot code into RAM to launch the operating system.
+
+
+2. Core Motherboard Components & Hardware Redundancy
+To understand how early boot code executes before an OS exists, consider the core motherboard subsystems:
+
+CPU (Central Processing Unit): Executes machine instructions fetched from memory[cite: 7].
+
+Chipset (Historically Two Chips):
+
+Northbridge / MCH (Memory Controller Hub): Connects the CPU to high-speed components such as system RAM and AGP graphics. In modern processors, nearly all Northbridge functions have been integrated directly into the CPU die (and PCIe replaced AGP).
+
+Southbridge / ICH (I/O Controller Hub): Connects all slower peripheral and I/O devices to the CPU. On newer platforms, the ICH was replaced by the PCH (Platform Controller Hub) with architectural refinements (connected to the CPU via high-speed links such as Intel DMI).
+
+Dual BIOS Redundancy (Main + Backup Chips): Some motherboards include two physical BIOS chips—a Main BIOS and a Backup BIOS—so that if the primary chip becomes corrupted (e.g., from a failed firmware update or power loss), the backup chip restores the main chip to a factory default version.
+
+
+3. The Cold-Start Problem: Why a Fixed Address Is RequiredUnder normal operation, the microprocessor executes instructions stored in RAM. However, at the exact instant a PC is powered on, RAM is volatile and holds either empty values or random electrical garbage, and CPU registers contain undefined states. Without an OS or loaded code in RAM, the processor cannot guess where its first instruction resides.   Hardware Solution: x86 microprocessors are hardwired by design to initialize their registers to fixed default values on reset and begin fetching instructions from a hardcoded memory address mapped to non-volatile BIOS ROM/Flash.
+
+4. Hardware Reset Sequence & the 8284 Clock Generator
+When the power button is pressed, the system enters an ongoing Fetch → Decode → Execute cycle (running continuously until power-off), initiated by a hardware reset sequence:
+
+Power Good & Clock Generation (Added detail): The power supply stabilizes voltage rails and signals the motherboard's clock circuitry (on original 8086 systems, the Intel 8284 Clock Generator chip).   
+RESET Pin Assertion: A digital HIGH signal is sent to the processor's RESET pin (Pin 21 on the 8086) and held HIGH for at least 4 clock cycles on the 8086. Reset Release (HIGH → LOW): When the RESET signal drops from HIGH to LOW, the CPU aborts any prior activity and completes an internal register reset sequence (taking roughly 10 clock cycles on the 8086).   
+Prefetch Queue Flush (Added): The BIU's 6-byte instruction prefetch queue is completely emptied.Deterministic Register Initialization: Internal CPU registers are forced into predetermined known values before fetching begins. 
+
+================================================================
+              INTEL 8086 POST-RESET REGISTER STATE
+================================================================
+----------------------------------------------------------------
+1. SEGMENT REGISTERS
+----------------------------------------------------------------
+ 
+CS - Code Segment
+    Value after reset: FFFFh
+    Segment base is FFFF0h, 16 bytes below the top of the
+    1 MiB address space.
+ 
+DS - Data Segment
+    Value after reset: 0000h
+    Initialized to zero.
+ 
+SS - Stack Segment
+    Value after reset: 0000h
+    Initialized to zero.
+ 
+ES - Extra Segment
+    Value after reset: 0000h
+    Initialized to zero.
+ 
+----------------------------------------------------------------
+2. INSTRUCTION POINTER
+----------------------------------------------------------------
+ 
+IP - Instruction Pointer
+    Value after reset: 0000h
+    Offset 0 inside CS.
+ 
+----------------------------------------------------------------
+3. FLAGS REGISTER
+----------------------------------------------------------------
+ 
+FLAGS
+    Value after reset: 0000h (all flags cleared)
+    Clears IF, TF, DF and the status flags.
+    On a physical 8086 it reads as F002h, because bits 12-15
+    and bit 1 are hardwired to 1.
+ 
+----------------------------------------------------------------
+NOTE
+----------------------------------------------------------------
+ 
+* The first instruction is fetched from CS:IP = FFFFh:0000h,
+  which is physical address FFFF0h.
+
+
+ 5. The Reset Vector & Execute In Place (XIP)The Reset Vector (vector = address) is the exact fixed address from which the CPU fetches its very first instruction after power-on or hardware reset.
+Using the post-reset values of CS and IP, the 8086 BIU computes the 20-bit physical Reset Vector as follows:
+
+CS (16-bit):         FFFFh   (1111 1111 1111 1111)
+CS << 4 (× 16):     FFFF0h   (1111 1111 1111 1111 0000)
++ IP (16-bit):       0000h   (0000 0000 0000 0000 0000)
+-------------------------------------------------------
+= 20-bit PA:        FFFF0h   <-- Reset Vector (Always identical on 8086)
+
+
 
 
 
