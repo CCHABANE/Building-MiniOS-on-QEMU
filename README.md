@@ -2,7 +2,7 @@
 Hello
 I would like to share with you my hard experience in building this **OPERATING SYSTEM** which is considered as the hardest one for me.
 it took about a month and half to understand and apply new concepts, However it provides very well understanding for how **OPERATING SYSTEMS** works and how do developers design User Interfaces and the logic that computers work with. i preferred to finish it up but its not that easy.
-I tried to simulate the architecture 8086 processor by intel on QEMU.
+I tried to emulate the architecture 8086 processor by intel on QEMU.
 
 Intel 8086 Architecture Foundation
 Released by Intel in 1978, the Intel 8086 is the foundational 16-bit x86 microprocessor that introduced Real Mode addressing and serves as the target execution environment for this operating system simulation.
@@ -70,3 +70,65 @@ Building megabytes or gigabytes of storage out of register-grade flip-flops/SRAM
 
 Why use four 16-bit registers (AX, BX, CX, DX) instead of one large 64-bit register?
 Separating storage into discrete registers enables task specialization (holding an operand, an address pointer, a loop counter, and an I/O/extended result simultaneously) and reduces resource contention/overhead. It also keeps opcode encoding compact and aligns cleanly with the 8086's 16-bit ALU and data bus.
+
+2. Segment Registers (CS, DS, SS, ES) & Real Mode Memory Segmentation
+To bridge the gap between 16-bit registers (max offset = FFFFh, or 64 KiB) and the 20-bit address bus (1 MiB total RAM), the 8086 divides memory logically into overlapping segments, each up to 64 KiB in size and aligned on 16-byte boundaries called paragraphs.
+CS (Code Segment): Points to the base of the segmentcontaining executable instructions.
+DS (Data Segment): Points to the base of the segment containing program variables and data.
+SS (Stack Segment): Points to the base of the segment reserved for the hardware stack.
+ES (Extra Segment): Auxiliary data segment used primarily as the destination segment for string operations (and commonly loaded with video memory bases like B800h or A000h in OS development).
+
+
+
+Each segment has a starting base address held in its 16-bit segment register, and the BIU computes the exact 20-bit Physical Address (PA) using the formula: Physical Address= Segment * 16 + Offset (In binary, multiplying by 16 is equivalent to shifting the 16-bit segment value left by 4 bits—appending four 0 bits and adding the 16-bit offset.)Loading a Segment Register (DS Example):
+On the 8086, immediate values cannot be moved directly into a segment register (e.g., MOV DS, 1234h is illegal in hardware); you must load via a general-purpose register first:
+
+MOV AX, 1234h   ; Load segment value into AX first
+MOV DS, AX      ; Transfer into DS -> DS = 1234h
+DS (16-bit):        1234h    ->  0001 0010 0011 0100
+DS << 4 (× 16):    12340h    ->  0001 0010 0011 0100 0000
++ Offset (16-bit):  XXXXh    ->  +    [ 16-bit offset ]
+equals
+= 20-bit PA: Exact RAM Address
+Important Segmentation Properties (Added):
+Segment Overlapping: Different Segment:Offset pairs can resolve to the exact same physical address (e.g., 1234h:0000h and 1230h:0040h both equal 12340h).
+1 MiB Wrap-Around: On a true 8086 (no A20 address line), an address exceeding FFFFFh (e.g., FFFFh:0010h = 100000h) wraps around back to 00000h.
+
+3. Pointer & Index Registers (SP, BP, SI, DI)
+These 16-bit registers hold offsets within their default segments for stack tracking, parameter access, and array/string processing.
+
+SP	Stack Pointer: 
+Holds the offset of the top of the stack (SS:SP). Automatically modified by PUSH, POP, CALL, RET (as well as INT, IRET, PUSHF, POPF).
+Note: The x86 stack grows downward toward lower memory addresses (PUSH subtracts 2; POP adds 2).   
+default segment is : SS
+
+BP	Base Pointer:
+Used to access data, function parameters, and local variables stored inside the stack frame without disturbing SP
+default segment is : SS
+
+SI	Source Index : Holds the offset of source data, commonly used when processing arrays/matrices and strings (MOVSB/W, LODSB/W, CMPSB/W).
+default segment is : DS
+
+DI	Destination Index : 
+Holds the offset of destination data/buffers in arrays, matrices, and string operations (MOVSB/W, STOSB/W, SCASB/W, CMPSB/W).
+
+default : DS (general indexing) / ES (mandatory in string instructions)
+
+Usage Note: None of these registers are locked exclusively to their specialized roles; BP, SI,and DI can be used as general-purpose 16-bit registers. While SP is technically readable/writable too, modifying it arbitrarily in OS code risks corrupting the stack during interrupts or subroutine calls.
+Segment override prefixes ( ES:[BX], CS:[SI]) can override default segments except for CS:IP instruction fetches and the ES:DI destination in string instructions.
+
+
+4. Instruction Pointer (IP)
+The Instruction Pointer (IP) is a 16-bit register maintained by the BIU that holds the offset of the next instruction byte to be fetched from memory.
+
+Pairing: Always paired with the Code Segment (CS:IP) to produce the 20-bit physical address of the next instruction.
+Modification: Automatically incremented during sequential instruction fetching, and altered indirectly by control-transfer instructions such as JMP (as well as CALL, RET, conditional jumps like JZ/JNZ, LOOP, INT, and IRET). It cannot be written to directly via MOV IP, ....
+
+Physical Address Calculation Example:
+Given CS 1000h  abd IP 0020h
+= 1000h and IP = 0020h: PA = (1000h)*16 + 0020h = 10020h
+
+(Note on Prefetching): Because of the 6-byte queue, IP strictly points to the next instruction byte the BIU will fetch, not necessarily the exact byte currently executing inside the EU.
+
+
+
