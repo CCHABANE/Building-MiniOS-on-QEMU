@@ -370,10 +370,69 @@ In SE1, our Stage 1 bootloader (boot.asm) is assembled directly as a raw 512-byt
 
 
 Annotated Source Code (boot.asm)
-```
-[Uploading codeAssembly.txt…]()
 
-```
+[8086_boot_sector.pdf](https://github.com/user-attachments/files/36987626/8086_boot_sector.pdf)
+
+
+Build, Verification & Virtual Testing Pipeline
+SE1 uses three primary artifacts to assemble and test the bootloader inside a virtual disk[cite: 15]:
+
+boot.asm: Human-readable x86 NASM assembly source file.
+
+boot.bin: Flat raw machine-code binary produced by assembling boot.asm.
+
+se1.img: Virtual disk image containing boot.bin on sector 0, used to boot and test SE1 inside an emulator.
+
+
+boot.asm  --( NASM )-->  boot.bin  --( Verify 512B + 55 AA )-->  se1.img  --( QEMU )-->  Test & Debug
+
+
+Write Source: Author the Stage 1 bootloader in boot.asm.
+
+Assemble with NASM: Compile boot.asm into flat binary boot.bin.
+
+Validate Binary: Confirm that boot.bin is strictly 512 bytes long and that the final two bytes hold the boot signature 55 AA (0xAA55 in little-endian order).
+
+Create Virtual Disk: Write boot.bin into the first sector of the virtual disk image
+
+Boot in QEMU: Attach to QEMU and run the emulation to test SE1
+
+Example Build & Inspection Commands (Added):
+# 1. Assemble raw 16-bit binary
+nasm -f bin boot.asm -o boot.bin
+
+# 2. Verify exact size (must output 512) and last two bytes (must end in 55aa)
+wc -c boot.bin
+xxd -s 510 boot.bin
+
+# 3. Create a raw virtual disk image (se1.img) containing boot.bin
+cp boot.bin se1.img
+# (Or pad to a standard 1.44 MiB floppy image:)
+# dd if=/dev/zero of=se1.img bs=512 count=2880
+# dd if=boot.bin of=se1.img conv=notrunc
+
+# 4. Boot SE1 in QEMU
+qemu-system-i386 -drive format=raw,file=se1.img
+
+
+
+SE1 Development Roadmap (All 8 Phases):
+The end-to-end engineering plan to construct SE1 progresses through eight modular stages:
+
+
+Boot Code (Stage 1): Initialize the minimal Real Mode register/stack environment inside the 512-byte boot sector and hand over control.
+Extended Bootloader (Stage 2): Load secondary boot code from disk sectors into RAM beyond the 512-byte limit and jump to Stage 2.
+CPU Environment Setup: Configure the processor execution mode and core runtime environment according to the chosen OS architecture (e.g., staying in 16-bit Real Mode vs. transitioning to 32-bit Protected Mode / A20 / GDT).
+
+Kernel Entry: Define the kernel entry stub/point and transfer execution cleanly from the bootloader to the kernel.
+Basic Kernel: Build the initial minimal kernel foundation and core system initialization routines.
+
+Hardware Abstraction Layer (HAL): Decouple low-level hardware register/port interactions from upper kernel logic through clean abstraction interfaces.
+Basic Drivers: Develop essential device drivers required to operate core hardware components (e.g., VGA display, COM1 serial output, keyboard, timer, disk I/O).
+
+SE1 Interface: Build the interactive user-facing interface layer for SE1
+
+
 
 
 
