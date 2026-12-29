@@ -19,27 +19,5 @@ Internally, the 8086 is partitioned into two specialized, concurrently operating
 
 here is a diagram :
 
-+-------------------------------------------------------------------------+
-|                        Intel 8086 Microprocessor                        |
-|                                                                         |
-|  +---------------------------+           +---------------------------+  |
-|  |  Bus Interface Unit (BIU) |           |   Execution Unit (EU)     |  |
-|  |                           |           |                           |  |
-|  |  • Segment Registers:     |           |  • General Registers:     |  |
-|  |    [ CS ] [ DS ]          |           |    [ AX ] [ AH | AL ]     |  |
-|  |    [ SS ] [ ES ]          |           |    [ BX ] [ BH | BL ]     |  |
-|  |  • Instruction Pointer:   |           |    [ CX ] [ CH | CL ]     |  |
-|  |    [ IP ]                 |           |    [ DX ] [ DH | DL ]     |  |
-|  |  • 20-bit Address Adder   |           |    [ SP ] [ BP ]          |  |
-|  |                           |           |    [ SI ] [ DI ]          |  |
-|  |  • 6-Byte Prefetch Queue  |           |                           |  |
-|  |    [1][2][3][4][5][6] ----+---------> |  • Control Circuitry &    |  |
-|  |      (FIFO Buffer)        |  Decoded  |    Instruction Decoder    |  |
-|  +-------------+-------------+  Opcodes  |  • ALU (Arithmetic Logic) |  |
-|                |                         |  • 16-bit FLAGS Register  |  |
-+----------------|-------------------------+---------------------------+--+
-                 |
-      20-bit Address Bus / 16-bit Data Bus
-                 |
-                 v
-      [ External RAM (1 MiB) & I/O Devices ]
+<img width="635" height="470" alt="Simulation_Diagram" src="https://github.com/user-attachments/assets/2968cc67-a628-4c9f-93f8-82dd35e24b11" />
+
