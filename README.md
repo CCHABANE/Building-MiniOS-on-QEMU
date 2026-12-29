@@ -379,11 +379,21 @@ SE1 uses three primary artifacts to assemble and test the bootloader inside a vi
 
 boot.asm: Human-readable x86 NASM assembly source file.
 
+
+Stage 2: Extended Bootloader Architecture
+Because the Stage 1 MBR boot sector is strictly limited to 512 bytes, SE1 employs a two-stage boot design: Stage 1 (boot.asm) loads a larger Extended Bootloader (Stage 2) from disk into RAM and transfers execution control to it.
+
+
+Stage 2: Extended Bootloader Architecture
+Because the Stage 1 MBR boot sector is strictly limited to 512 bytes, SE1 employs a two-stage boot design: Stage 1 (boot.asm) loads a larger Extended Bootloader (Stage 2) from disk into RAM and transfers execution control to it.
+
+Disk-to-RAM Loading Concept
+
+<img width="777" height="387" alt="Disk-to-RAM Loading Concept" src="https://github.com/user-attachments/assets/61790852-0972-4d74-8f0b-cdabc824fc08" />
+
+
 boot.bin: Flat raw machine-code binary produced by assembling boot.asm.
-
 se1.img: Virtual disk image containing boot.bin on sector 0, used to boot and test SE1 inside an emulator.
-
-
 boot.asm  --( NASM )-->  boot.bin  --( Verify 512B + 55 AA )-->  se1.img  --( QEMU )-->  Test & Debug
 
 
@@ -431,6 +441,127 @@ Hardware Abstraction Layer (HAL): Decouple low-level hardware register/port inte
 Basic Drivers: Develop essential device drivers required to operate core hardware components (e.g., VGA display, COM1 serial output, keyboard, timer, disk I/O).
 
 SE1 Interface: Build the interactive user-facing interface layer for SE1
+
+
+
+Added Technical Reference — INT 13h, AH = 02h Register Contract & Addressing Pitfall:
+When calling BIOS INT 13h to read sectors in CHS (Cylinder-Head-Sector) mode, sector numbers are 1-indexed, whereas LBA disk images are 0-indexed:
+
+LBA 0 (Stage 1 / MBR) → CL = 0x01 (Cylinder 0, Head 0, Sector 1)
+
+LBA 1 (Stage 2 start) → CL = 0x02 (Cylinder 0, Head 0, Sector 2)
+
+
+Stage 2 Responsibilities & Register Re-Initialization
+Once loaded at 0000:8000h, the SE1 Extended Bootloader carries out four core missions:
+
+Initialize and verify the execution environment.
+
+Load the kernel from disk into RAM.
+
+Prepare the system state required to enter the kernel.
+
+Hand over control to the kernel entry point.
+
+Why Stage 2 Must Re-Initialize Registers
+When Stage 1 transfers control using JMP 0000h:8000h, that far jump only updates CS:IP (CS = 0000h, IP = 8000h) and leaves all other segment and stack registers untouched or unguaranteed. Therefore, Stage 2 explicitly establishes a clean known state across DS, ES, SS:SP, CS, IP, and IF:
+
+
+cli             ; Clear IF (0): disable maskable interrupts during setup
+xor ax, ax      ; AX = 0000h
+mov ss, ax      ; SS = 0000h (Stack Segment base)
+mov ds, ax      ; DS = 0000h (Data Segment base)
+mov es, ax      ; ES = 0000h (Extra Segment base)
+mov sp, 9000h   ; SP = 9000h (Top of stack offset inside SS; grows downward)
+sti             ; Set IF (1): re-enable maskable interrupts
+
+
+SS:SP (Stack Addressing): SS is the segment register holding the stack segment base (not an offset), while SP holds the offset of the top of the stack inside that segment. With SS = 0000h and SP = 9000h, the stack starts at physical address 0x9000 and grows downward toward 0x8000 (leaving at most 4 KiB—0x8000 to 0x8FFF—shared between Stage 2 code and the downward-growing stack, so Stage 2 must remain strictly smaller than 4 KiB minus maximum stack usage).
+
+CS:IP (Instruction Fetching): CS defines the active code segment and IP holds the offset of the next instruction to fetch; together they form the physical execution address (CS × 16 + IP).
+
+
+Pre-Kernel Environment Verification & Interrupt ControlBefore loading the kernel, Stage 2 performs a pre-flight check of five runtime invariants:   CPU Operating Mode: Is the processor currently in Real Mode or Protected Mode? (Answer for SE1: an original Intel 8086 always operates strictly in Real Mode and has no Protected Mode hardware. On 80286+ CPUs, software verifies this by testing bit 0 — PE, Protection Enable — of CR0/MSW.)   Interrupt State: Are maskable interrupts currently enabled (IF = 1) or disabled (IF = 0)?Segment Registers: Are CS, DS, ES, and SS properly initialized and valid?Stack Pointer: Is SP initialized to a safe, non-overlapping address?Memory Availability: Is sufficient contiguous RAM available to load the kernel without colliding with Stage 2 or the stack?
+
+
+Control Flags Deep Dive: TF (Bit 8) & IF (Bit 9)
+Both TF and IF are 1-bit control flags inside the 16-bit FLAGS register (bit positions and STI/CLI targets corrected from notebook draft):
+
+================================================================
+                     8086 TF AND IF FLAGS
+================================================================
+ 
+ 
+----------------------------------------------------------------
+TF - Trap Flag (bit 8)
+----------------------------------------------------------------
+ 
+Purpose:
+    Used by debuggers for precise single-step tracing.
+ 
+TF = 1
+    The CPU executes one instruction, then automatically raises
+    an internal INT 1 interrupt, so the debugger can inspect the
+    registers and program state.
+ 
+TF = 0
+    Instructions execute continuously without stopping.
+ 
+ 
+----------------------------------------------------------------
+IF - Interrupt Enable Flag (bit 9)
+----------------------------------------------------------------
+ 
+Purpose:
+    Enables or blocks external maskable hardware interrupts
+    arriving on the INTR pin.
+ 
+IF = 1 (enabled)
+    The CPU services pending maskable interrupts after finishing
+    the current instruction.
+ 
+IF = 0 (disabled)
+    The CPU ignores external INTR signals until IF is enabled
+    again.
+ 
+
+Modifying IF and TF
+Controlling IF (Bit 9):
+
+STI (Set Interrupt Flag) → sets IF = 1 (enables maskable interrupts) (not TF)
+
+CLI (Clear Interrupt Flag) → clears IF = 0 (disables maskable interrupts) (not TF)
+
+Controlling TF (Bit 8) (Added): x86 provides no dedicated STF/CTF instructions; debuggers toggle TF by manipulating FLAGS on the stack:
+
+
+pushf                   ; Push FLAGS onto stack
+pop ax
+or ax, 0x0100           ; Set bit 8 (TF = 1); use 'and ax, 0xFEFF' to clear (TF = 0)
+push ax
+popf                    ; Reload modified FLAGS
+
+
+Classification of x86 InterruptsInterrupts fall into three primary categories by origin, and hardware interrupts are further divided by maskability:   Hardware Interrupts: Triggered asynchronously by external devices (e.g., keyboard, mouse, programmable interval timer, disk controller).Maskable (INTR): Can be enabled or ignored using the IF flag (STI/CLI).Non-Maskable (NMI): Cannot be blocked by IF; reserved for critical hardware events (routed to vector INT 2 on x86).Software Interrupts: Triggered explicitly by program code using the INT n instruction (e.g., INT 10h for BIOS video services).Exceptions: Generated internally by the CPU during instruction execution when an error or special condition occurs (e.g., division by zero DIV 0, vector INT 0).
+
+
+Pre-Loading Memory Bounds & Overlap Verification
+To prevent the kernel from overwriting Stage 2, colliding with the stack, or overflowing past addressable RAM, the Stage 2 design defines memory regions and validates them using a Carry Flag (CF) return convention (CF = 0 valid, CF = 1 error).
+
+
+Original Design Logic (Conceptual Assembly Draft)
+
+
+[8086_memory_check.pdf](https://github.com/user-attachments/files/36987881/8086_memory_check.pdf)
+
+
+Device Drivers, Controllers & Hardware Abstraction
+A device driver is an intermediary software component sitting between the operating system and hardware devices (e.g., screen, keyboard, hard disk, mouse). It abstracts hardware-specific internals so neither the kernel core nor user applications need to manipulate low-level device registers directly.
+
+
+Full Layered Communication Stack
+
+[8086_drivers_interrupts.pdf](https://github.com/user-attachments/files/36987915/8086_drivers_interrupts.pdf)
 
 
 
