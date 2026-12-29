@@ -296,6 +296,84 @@ CS << 4 (× 16):     FFFF0h   (1111 1111 1111 1111 0000)
 = 20-bit PA:        FFFF0h   <-- Reset Vector (Always identical on 8086)
 
 
+CPU (Central Processing Unit): Executes machine instructions fetched from memory.
+
+Chipset (Historically Two Chips):
+
+Northbridge / MCH (Memory Controller Hub): Connects the CPU to high-speed components such as system RAM and AGP graphics. In modern processors, nearly all Northbridge functions have been integrated directly into the CPU die (and PCIe replaced AGP).
+
+Southbridge / ICH (I/O Controller Hub): Connects all slower peripheral and I/O devices to the CPU. On newer platforms, the ICH was replaced by the PCH (Platform Controller Hub) with architectural refinements (connected to the CPU via high-speed links such as Intel DMI).
+
+Dual BIOS Redundancy (Main + Backup Chips): Some motherboards include two physical BIOS chips—a Main BIOS and a Backup BIOS—so that if the primary chip becomes corrupted (e.g., from a failed firmware update or power loss), the backup chip restores the main chip to a factory default version.
+
+
+3. The Cold-Start Problem: Why a Fixed Address Is RequiredUnder normal operation, the microprocessor executes instructions stored in RAM. However, at the exact instant a PC is powered on, RAM is volatile and holds either empty values or random electrical garbage, and CPU registers contain undefined states. Without an OS or loaded code in RAM, the processor cannot guess where its first instruction resides.
+Hardware Solution: x86 microprocessors are hardwired by design to initialize their registers to fixed default values on reset and begin fetching instructions from a hardcoded memory address mapped to non-volatile BIOS ROM/Flash.
+
+
+4. Hardware Reset Sequence & the 8284 Clock GeneratorWhen the power button is pressed, the system enters an ongoing Fetch → Decode → Execute cycle (running continuously until power-off), initiated by a hardware reset sequence:   Power Good & Clock Generation
+
+(Added detail): The power supply stabilizes voltage rails and signals the motherboard's clock circuitry (on original 8086 systems, the Intel 8284 Clock Generator chip).   
+RESET Pin Assertion: A digital HIGH signal is sent to the processor's RESET pin (Pin 21 on the 8086) and held HIGH for at least 4 clock cycles on the 8086. Reset Release (HIGH → LOW): When the RESET signal drops from HIGH to LOW, the CPU aborts any prior activity and completes an internal register reset sequence (taking roughly 10 clock cycles on the 8086).   
+Prefetch Queue Flush (Added): The BIU's 6-byte instruction prefetch queue is completely emptied.
+Deterministic Register Initialization: Internal CPU registers are forced into predetermined known values before fetching begins. 
+//////
+5. The Reset Vector & Execute In Place (XIP)
+The Reset Vector (vector = address) is the exact fixed address from which the CPU fetches its very first instruction after power-on or hardware reset.
+
+ROM Mapping: On the motherboard, the chipset decodes reads near the top of the 1 MiB address space so that physical address FFFF0h maps directly to the BIOS ROM/Flash chip rather than DRAM.
+Execute In Place (XIP): The earliest instructions at FFFF0h are fetched and executed directly from the BIOS chip without first being copied into RAM—a technique known as Execute In Place (XIP). Because system RAM and memory controllers are not yet initialized at Stage 0 / early boot, XIP is mandatory.
+
+Why FFFF0h Holds Only a Jump: Only 16 bytes exist between FFFF0h and the top of the 1 MiB address space (FFFFFh) (Added). Therefore, FFFF0h contains little more than a far JMP instruction redirecting the CPU to the true entry point of the main BIOS startup routines.
+
+Modern x86 Evolution & BIOS Shadowing (Added):
+
+On 80386 and later CPUs (32/64-bit), the processor still wakes up in Real Mode, but internal hidden base registers set the initial linear Reset Vector to FFFFFFF0h (16 bytes below 4 GiB, using CS = F000h with hidden base FFFF0000h and IP = FFF0h).
+
+Once POST finishes initializing DRAM, BIOS typically copies (shadows) its runtime routines from slow Flash/ROM into faster system RAM (BIOS Shadowing) to improve performance.
+
+6. BIOS Architecture, Physical Buses & Runtime RoleBIOS (Basic Input/Output System) is a collection of low-level firmware programs stored on a non-volatile EEPROM or Flash memory chip soldered to the motherboard.   Chipset Connection & Bus Evolution: The BIOS chip is typically attached to the Southbridge (or modern PCH) via a relatively low-bandwidth interface. Historically, this used the LPC (Low Pin Count) or FWH (Firmware Hub) bus; on newer Intel chipsets, BIOS flash chips communicate over SPI (Serial Peripheral Interface).Three Primary Components of BIOS:Startup Routines: Execute exclusively during boot (Power-On Self-Test / POST, hardware initialization, and boot device discovery).Service Handling Routines: Low-level software interrupt services exposed to Real Mode software (Added examples: INT 10h for video, INT 13h for disk I/O, INT 16h for keyboard, INT 15h for system memory detection).Hardware Interrupt Handling Routines: Handle hardware I/O events (such as keyboard presses) on older 16-bit Real Mode operating systems like DOS, where these routines remain resident in RAM until the computer powers off.
+
+Legacy OS vs. Modern OS Transition (Completed from page 12):
+When a modern protected-mode or 64-bit operating system (such as Windows or Linux) boots and takes full control of the CPU, it loads its own native 32/64-bit device drivers and bypasses/replaces Real Mode BIOS service routines and hardware interrupt handlers (with legacy calls largely unavailable outside Real Mode/VM86). Because SE1 operates in 16-bit Real Mode, it directly leverages BIOS services and the Interrupt Vector Table (IVT) at 0000:0000h–0000:03FFh.
+
+7. The Legacy Boot Chain: From BIOS to Kernel (MBR & VBR)
+After POST completes successfully, BIOS transfers control from firmware to disk-based boot code through four stages:
+
+
+BIOS Bootstrap (INT 19h): BIOS invokes the bootstrap loader interrupt (INT 19h) to scan configured boot devices (HDD/SSD, floppy, USB) for valid boot code.
+
+MBR (Master Boot Record — 512 Bytes): BIOS reads the first sector (512 bytes) of the boot drive into memory, validates it by checking the 2-byte boot signature (0xAA55, stored as 55h AAh), and loads it into physical RAM at address 0x7C00.
+
+VBR (Volume Boot Record): On a partitioned disk, the MBR bootstrap code inspects the partition table to locate the partition marked Active (bootable), then loads that partition's boot sector (VBR) into memory and jumps to it.
+
+OS Loader & Kernel Launch: The VBR/extended bootloader (Stage 2) loads the full kernel and core OS files into RAM, initializes the target execution environment, and transfers control to the Kernel entry point.
+
+Offset:   0x000                  0x1BE                  0x1FE   0x200
+          +----------------------+----------------------+-------+
+Size:     |      446 Bytes       |       64 Bytes       | 2 B   |
+          |  Bootstrap Code Area |   Partition Table    | 55 AA |
+          |  (Executable x86)    |  (4 × 16-Byte Entry) | Sig.  |
+          +----------------------+----------------------+-------+
+
+Note on SE1 Booting & 0x7C00 (Added):
+
+Why 0x7C00? IBM chose 0x7C00 for the original IBM PC (5150, 1981) to leave room at the bottom of the baseline 32 KiB RAM for the IVT (0x0000–0x03FF), BIOS Data Area (0x0400–0x04FF), stack, and OS area (0x7C00 left 512 bytes for the boot sector plus 512 bytes for stack/buffers at the top of 32 KiB).
+
+BIOS Handoff State: When BIOS jumps to 0x7C00, it passes the boot drive ID in register DL (e.g., 0x00 for floppy, 0x80 for first hard drive). Because some older BIOS implementations jump to 07C0:0000 instead of 0000:7C00, robust bootloaders often execute a far jump (jmp 0x0000:start) to normalize CS to 0x0000.
+
+Modern Contrast: Modern systems have largely replaced Legacy BIOS + MBR with UEFI + GPT (GUID Partition Table), loading .efi binaries directly from a FAT32 EFI System Partition without a 512-byte sector limit.
+
+
+Stage 1 Bootloader Implementation (SE1)
+In SE1, our Stage 1 bootloader (boot.asm) is assembled directly as a raw 512-byte boot sector and loaded by BIOS INT 19h into RAM at 0000:7C00h
+
+
+Annotated Source Code (boot.asm)
+```
+[Uploading codeAssembly.txt…]()
+
+```
 
 
 
