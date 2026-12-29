@@ -134,6 +134,74 @@ The FLAGS register is a 16-bit status and control register where individual bits
 
 <img width="688" height="185" alt="Flags16bitsRegister" src="https://github.com/user-attachments/assets/5a0392b4-a2f0-43ea-a67e-93b4245e4da5" />
 
+
+================================================================
+                      8086 FLAG REGISTER
+================================================================
+ 
+ 
+----------------------------------------------------------------
+1. STATUS FLAGS
+----------------------------------------------------------------
+ 
+CF - Carry Flag (bit 0)
+    Set (1) on unsigned arithmetic overflow (carry out of the MSB)
+    or on a borrow during subtraction.
+ 
+PF - Parity Flag (bit 2)
+    Set (1) if the least significant byte of the result contains
+    an even number of 1 bits.
+    Cleared (0) if the number is odd.
+ 
+AF - Auxiliary Carry Flag (bit 4)
+    Set (1) on a carry or borrow between bit 3 and bit 4
+    (lower nibble to upper nibble).
+    Mainly used for BCD (Binary-Coded Decimal) arithmetic.
+ 
+ZF - Zero Flag (bit 6)
+    Set (1) when the result of the operation is exactly 0.
+ 
+SF - Sign Flag (bit 7)
+    Copies the most significant bit (MSB) of the result.
+    In signed two's-complement:
+        1 = negative (-)
+        0 = positive or zero (+)
+ 
+OF - Overflow Flag (bit 11)
+    Set (1) when a signed operation exceeds the representable
+    signed range.
+    Example: adding two positives gives a negative result.
+ 
+----------------------------------------------------------------
+2. CONTROL FLAGS (critical for OS development)
+----------------------------------------------------------------
+ 
+TF - Trap Flag (bit 8)
+    Enables single-step debugging mode.
+    1 = a Type 1 interrupt is generated after every executed
+        instruction.
+ 
+IF - Interrupt Enable Flag (bit 9)
+    Controls maskable hardware interrupts.
+        1 = enabled  (set with STI)
+        0 = disabled (cleared with CLI)
+    Critical when modifying the stack or the Interrupt Vector
+    Table (IVT).
+ 
+DF - Direction Flag (bit 10)
+    Controls the pointer direction for string operations.
+        0 = SI/DI auto-increment, forward  (set with CLD)
+        1 = SI/DI auto-decrement, backward (set with STD)
+ 
+----------------------------------------------------------------
+NOTES
+----------------------------------------------------------------
+ 
+* Bits 1, 3 and 5 are reserved, with fixed values 1, 0 and 0.
+* Bits 12-15 are always 1 on the original 8086/8088.
+* The whole register can be saved with PUSHF and restored
+  with POPF.
+ 
 **CHAPTER2 : Legacy x86 PC Boot Process & BIOS Internals**
 This section documents the complete Legacy BIOS + MBR boot sequence on x86 hardware, from the moment the power button is pressed until control is handed off to our custom Stage 1 bootloader.
 
