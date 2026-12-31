@@ -1,0 +1,62 @@
+Open Watcom Linker Version 2.0 beta Dec 28 2026 07:25:17 (64-bit)
+Copyright (c) 2002-2026 The Open Watcom Contributors. All Rights Reserved.
+Portions Copyright (c) 1985-2002 Sybase, Inc. All Rights Reserved.
+Created on:       26/12/29 00:02:17
+Executable Image: Integration/Desktop/build/desktop.exe
+creating a DOS executable
+Error! E2028: _small_code_ is an undefined reference
+
+
+                        +------------+
+                        |   Groups   |
+                        +------------+
+
+Group                           Address              Size
+=====                           =======              ====
+
+DGROUP                          000e:0002            00000000
+
+
+
+                        +--------------+
+                        |   Segments   |
+                        +--------------+
+
+Segment                Class          Group          Address         Size
+=======                =====          =====          =======         ====
+
+__NASMDEFSEG                          AUTO           0000:0000       0000001a
+_TEXT                  CODE           AUTO           0001:000a       000000c8
+CONST                  DATA           DGROUP         000e:0002       00000000
+CONST2                 DATA           DGROUP         000e:0002       00000000
+_DATA                  DATA           DGROUP         000e:0002       00000000
+
+
+                        +----------------+
+                        |   Memory Map   |
+                        +----------------+
+
+* = unreferenced symbol
++ = symbol only referenced locally
+
+Address        Symbol
+=======        ======
+
+Module: Integration/Desktop/build/entry.obj(Integration/Desktop/build/entry.obj)
+0000:0000      _start
+Module: Integration/Desktop/build/desktop.obj(Integration/Desktop/build/desktop.obj)
+0001:000a+     clear_screen_
+0001:0020+     put_pixel_
+0001:0048+     draw_icon_
+0001:00c8      desktop_main_
+Warning! W1014: stack segment not found
+
+
+                        +-----------------------+
+                        |   Linker Statistics   |
+                        +-----------------------+
+
+Stack size:  1000 (4096.)
+Memory size:  00e2 (226.)
+Entry point address: 0000:0000
+Link time: 00:00.84

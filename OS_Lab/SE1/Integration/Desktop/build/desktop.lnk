@@ -1,0 +1,7 @@
+system dos
+option quiet
+option start=_start
+option map=Integration/Desktop/build/desktop.map
+name Integration/Desktop/build/desktop.exe
+file Integration/Desktop/build/entry.obj
+file Integration/Desktop/build/desktop.obj
